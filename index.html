@@ -103,6 +103,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .shore .big small { font-size: .85rem; }
 .shore .trend { font-size: .75rem; margin-top: 2px; }
 .dir-cell { display: flex; align-items: center; gap: 12px; }
+.dir-cell .big { white-space: nowrap; font-size: 1.7rem; }
 .dir-cell svg { width: 64px; height: 64px; flex: 0 0 64px; }
 
 /* Next hours strip */
@@ -262,7 +263,7 @@ tr.current td { background: var(--accent-soft); }
   const ERDDAP = "https://erddap.marine.ie/erddap/tabledap/IWBNetwork.json";
   const VARS = ["time", "WaveHeight", "Hmax", "Tp", "WavePeriod", "MeanWaveDirection", "QC_Flag"];
   const HISTORY_HOURS = 72;     // fetched
-  const PAST_SHOWN = 36;        // hours of past shore conditions on the chart
+  const PAST_SHOWN = 12;        // hours of past shore conditions on the chart
   const H = 3600e3;
   const TZ = "Europe/Dublin";
   const $ = (id) => document.getElementById(id);
@@ -470,8 +471,8 @@ tr.current td { background: var(--accent-soft); }
     const lastObsT = useObs ? latestObs.s : -Infinity;
     const past = useObs ? obs : windFc.filter((o) => o.s <= now);
     const series = past.concat(windFc.filter((o) => o.s > Math.max(lastObsT, now)))
-      .filter((o) => o.s >= now - 18 * H && o.s <= now + 12 * H);
-    const wx0 = now - 18 * H, wx1 = now + 12 * H;
+      .filter((o) => o.s >= now - 12 * H && o.s <= now + 12 * H);
+    const wx0 = now - 12 * H, wx1 = now + 12 * H;
     const windTip = (r) => `<div class="label" style="color:${r.s > now ? "var(--future)" : "var(--accent)"}">${r.s > now ? "Forecast" : useObs ? "Measured" : "Model"} ${esc(fDay.format(r.s))} ${esc(hm(r.s))}</div>
       <div>Wind <b>${fx(r.ws, 0)} kn</b> · Gust <b>${fx(r.wg, 0)} kn</b></div>
       <div>From <b>${ok(r.dir) ? esc(compassPt(r.dir)) + " " + Math.round(r.dir) + "°" : "–"}</b></div>`;
@@ -705,7 +706,8 @@ tr.current td { background: var(--accent-soft); }
     const W = Math.max(300, host.clientWidth || 600), top = 18, Hh = top + 40;
     const iw = W - PAD.l - PAD.r;
     const X = (t) => PAD.l + (t - o.x0) / (o.x1 - o.x0) * iw;
-    const every = W < 520 ? 4 : 2;
+    const pxPerHour = iw / ((o.x1 - o.x0) / H);
+    const every = Math.max(1, Math.ceil(34 / pxPerHour));   // keep arrows at least ~34px apart
     const cy = top + 20;
     let s = `<text x="${PAD.l}" y="12" style="fill:var(--ink)" font-weight="500">${esc(o.label || "Direction")}</text>`;
     if (!data.some((r) => ok(r.dir))) s += `<text x="${PAD.l}" y="${cy + 4}">No data yet</text>`;
