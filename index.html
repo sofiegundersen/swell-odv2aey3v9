@@ -44,7 +44,8 @@ body {
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: max(20px, env(safe-area-inset-top, 0px)) 40px;
 }
-.wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 20px; }
+.wrap { max-width: 1080px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.wrap > * { min-width: 0; }
 h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
 h1 { font-size: 2rem; line-height: 1.1; font-weight: 700; letter-spacing: .01em; }
 h2 { font-size: 1.15rem; font-weight: 600; letter-spacing: .02em; }
@@ -93,6 +94,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .trend { font-size: .82rem; color: var(--muted); margin-top: 4px; }
 .compass-box { display: grid; place-items: center; gap: 6px; text-align: center; }
 .compass-box svg { width: 190px; max-width: 100%; height: auto; }
+.shore { padding-block: 12px 14px; }
+.shore-head { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.shore-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 10px 16px; align-items: center; }
+@media (max-width: 760px) { .shore-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .shore-row .dir-cell { grid-column: 1 / -1; } }
+.shore .big { font-size: 1.9rem; }
+.shore .hero .big { font-size: 2.3rem; color: var(--accent); }
+.shore .big small { font-size: .85rem; }
+.shore .trend { font-size: .75rem; margin-top: 2px; }
+.dir-cell { display: flex; align-items: center; gap: 12px; }
+.dir-cell svg { width: 64px; height: 64px; flex: 0 0 64px; }
 
 /* Next hours strip */
 .strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(104px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 4px; }
@@ -161,35 +172,24 @@ tr.current td { background: var(--accent-soft); }
 
   <div class="status" id="status"><span class="pill"><span class="dot"></span>Loading M6 data…</span></div>
 
-  <section class="panel now fade" id="now-panel">
-    <div>
-      <div class="now-head">
-        <h2>At the shore now</h2>
-        <span class="muted" id="now-source">—</span>
-      </div>
-      <div class="readouts">
-        <div class="hero"><div class="label">Significant height</div><div class="big num" id="r-hs">–</div><div class="trend" id="t-hs"></div></div>
-        <div><div class="label">Max height</div><div class="big num" id="r-hmax">–</div><div class="trend" id="t-hmax"></div></div>
-        <div><div class="label">Peak period</div><div class="big num" id="r-tp">–</div><div class="trend" id="t-tp"></div></div>
-        <div><div class="label">Mean period</div><div class="big num" id="r-tz">–</div><div class="trend" id="t-tz"></div></div>
-      </div>
+  <section class="panel shore fade" id="now-panel">
+    <div class="shore-head">
+      <h2>At the shore now</h2>
+      <span class="muted" id="now-source">—</span>
     </div>
-    <div class="compass-box">
-      <div class="label">Mean wave direction</div>
-      <svg id="compass" viewBox="0 0 200 200" role="img" aria-label="Wave direction compass"></svg>
-      <div><span class="big num" id="r-dir" style="font-size:1.8rem">–</span></div>
-      <div class="trend">Arrow shows where the waves are heading</div>
+    <div class="shore-row">
+      <div class="cell hero"><div class="label">Sig. height</div><div class="big num" id="r-hs">–</div><div class="trend" id="t-hs"></div></div>
+      <div class="cell"><div class="label">Max height</div><div class="big num" id="r-hmax">–</div><div class="trend" id="t-hmax"></div></div>
+      <div class="cell"><div class="label">Peak period</div><div class="big num" id="r-tp">–</div><div class="trend" id="t-tp"></div></div>
+      <div class="cell"><div class="label">Mean period</div><div class="big num" id="r-tz">–</div><div class="trend" id="t-tz"></div></div>
+      <div class="cell dir-cell">
+        <svg id="compass" viewBox="0 0 200 200" role="img" aria-label="Wave direction compass"></svg>
+        <div><div class="label">Wave direction</div><div class="big num" id="r-dir">–</div><div class="trend">Arrow: where waves head</div></div>
+      </div>
     </div>
   </section>
 
 
-  <section class="panel fade">
-    <div class="section-head">
-      <h2>Coming in the next hours</h2>
-      <span class="muted" id="next-note">Read at M6 now, arriving later</span>
-    </div>
-    <div class="strip" id="strip"></div>
-  </section>
 
   <section class="panel fade">
     <div class="section-head">
@@ -495,11 +495,9 @@ tr.current td { background: var(--accent-soft); }
     const now = Date.now();
     const shifted = rows.map((r) => ({ ...r, s: r.t + lag * H }));   // s = arrival time at shore
     const past = shifted.filter((r) => r.s <= now);
-    const future = shifted.filter((r) => r.s > now);
     const cur = past[past.length - 1] || null;
     const prev = past[past.length - 2] || null;
     renderNow(cur, prev, now);
-    renderStrip(future, cur);
     const view = shifted.filter((r) => r.s >= now - PAST_SHOWN * H);
     const x0 = now - PAST_SHOWN * H;
     const x1 = Math.max(now + 1 * H, (shifted[shifted.length - 1]?.s ?? now));
@@ -593,29 +591,6 @@ tr.current td { background: var(--accent-soft); }
     ? `<svg viewBox="-10 -10 20 20" aria-hidden="true"><g transform="rotate(${dir + 180})"><line x1="0" y1="7" x2="0" y2="-4" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/><path d="M0 -9 L-4.5 -2.5 L4.5 -2.5 Z" fill="${color}"/></g></svg>`
     : "";
 
-  function renderStrip(future, cur) {
-    const el = $("strip");
-    if (!future.length) {
-      el.innerHTML = `<p class="muted">No forecast hours: the latest M6 reading has already reached the shore at this travel time.</p>`;
-      $("next-note").textContent = "";
-      return;
-    }
-    $("next-note").textContent = "Next " + future.length + "h, read at M6 between " + hm(future[0].t) + " and " + hm(future[future.length - 1].t);
-    el.innerHTML = future.map((r) => {
-      const d = cur && ok(cur.hs) && ok(r.hs) ? r.hs - cur.hs : null;
-      const ch = d == null ? "" : Math.abs(d) < 0.05 ? "steady" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1) + "m vs now";
-      return `<div class="hour">
-        <div class="t">${esc(hm(r.s))}</div>
-        <div class="hs">${fx(r.hs)}<small> m Hs</small></div>
-        <div class="row"><span>${esc(ch)}</span></div>
-        <div class="row"><span>Max</span><b>${fx(r.hmax)} m</b></div>
-        <div class="row"><span>Period</span><b>${fx(r.tp)} s</b></div>
-        <div class="row"><span>${miniArrow(r.dir, "var(--future)")} ${ok(r.dir) ? esc(compassPt(r.dir)) : ""}</span><b>${ok(r.dir) ? Math.round(r.dir) + "°" : "–"}</b></div>
-        ${(() => { const w = fcAt(r.s); return w ? `<div class="row" title="Forecast wind at ${esc(LOCS[locKey].name)}" style="border-top:1px solid var(--line);padding-top:4px;margin-top:2px"><span>Wind</span><b>${fx(w.ws, 0)} kn</b></div>
-          <div class="row"><span>${miniArrow(w.dir, "var(--muted)")} ${ok(w.dir) ? esc(compassPt(w.dir)) : ""}</span><b>g ${fx(w.wg, 0)}</b></div>` : ""; })()}
-      </div>`;
-    }).join("");
-  }
 
   // ---------- charts ----------
   const PAD = { l: 40, r: 14, t: 18, b: 26 };
