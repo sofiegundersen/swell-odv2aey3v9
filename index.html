@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>M6 Swell Delay</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="description" content="Wave conditions at the shore, from the Marine Institute's M6 buoy, shifted by swell travel time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: instrument panel. Shore-now readout first, then the hours ahead, then the timeline chart, then the raw table. */
+:root {
+  --bg: #e9eff1;
+  --panel: #f8fbfc;
+  --ink: #102029;
+  --muted: #5a6d77;
+  --line: #cdd9de;
+  --accent: #0a6b88;       /* observed swell */
+  --accent-soft: rgba(10,107,136,.16);
+  --future: #c06a12;       /* forecast (still travelling) */
+  --future-soft: rgba(192,106,18,.10);
+  --warn: #a33a1d;
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b161c; --panel: #11212a; --ink: #e2ecef; --muted: #8fa5ae; --line: #22363f;
+    --accent: #4fb8d6; --accent-soft: rgba(79,184,214,.18);
+    --future: #f0a04b; --future-soft: rgba(240,160,75,.10); --warn: #f08a6c;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: max(20px, env(safe-area-inset-top, 0px)) 40px;
+}
+.wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 20px; }
+h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 2rem; line-height: 1.1; font-weight: 700; letter-spacing: .01em; }
+h2 { font-size: 1.15rem; font-weight: 600; letter-spacing: .02em; }
+.label { font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; }
+.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+header .sub { color: var(--muted); margin-top: 4px; font-size: .9rem; }
+.lag { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px 6px 12px; }
+.lag button {
+  width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink); font: 600 1.1rem var(--font-data); cursor: pointer;
+}
+.lag button:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lag .val { font: 600 1.2rem var(--font-data); min-width: 3ch; text-align: center; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px; }
+.controls .lag { padding-block: 4px; }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+.seg button {
+  border: 0; background: transparent; color: var(--muted); font: 500 .85rem var(--font-body);
+  padding: 5px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-checked="true"] { background: var(--panel); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+.status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .85rem; color: var(--muted); }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.pill.warn { color: var(--warn); border-color: currentColor; }
+.pill.warn .dot { background: var(--warn); }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+
+/* Shore now */
+.now { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 720px) { .now { grid-template-columns: 1fr; } }
+.now-head { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 18px 16px; }
+.big { font: 600 2.6rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.big small { font: 500 1rem var(--font-body); color: var(--muted); margin-left: 3px; }
+.hero .big { font-size: 4.2rem; color: var(--accent); }
+.trend { font-size: .82rem; color: var(--muted); margin-top: 4px; }
+.compass-box { display: grid; place-items: center; gap: 6px; text-align: center; }
+.compass-box svg { width: 190px; max-width: 100%; height: auto; }
+
+/* Next hours strip */
+.strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(104px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.hour { border: 1px solid var(--line); border-top: 3px solid var(--future); border-radius: 8px; padding: 10px; display: grid; gap: 4px; background: var(--bg); }
+.hour .t { font: 600 1rem var(--font-data); }
+.hour .hs { font: 600 1.7rem/1 var(--font-display); color: var(--future); }
+.hour .hs small { font: 500 .8rem var(--font-body); color: var(--muted); }
+.hour .row { display: flex; justify-content: space-between; gap: 6px; font-size: .8rem; color: var(--muted); }
+.hour .row b { font-family: var(--font-data); font-weight: 500; color: var(--ink); }
+.hour svg { width: 16px; height: 16px; vertical-align: -3px; }
+.section-head { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+
+/* Chart */
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font-family: var(--font-data); font-size: 11px; fill: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .82rem; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid var(--accent); vertical-align: middle; margin-right: 6px; }
+.legend i.dash { border-top-style: dashed; }
+.legend i.box { height: 10px; border: 0; background: var(--future-soft); outline: 1px solid var(--future); }
+.legend i.alt { border-top-color: var(--future); }
+.tip {
+  position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; font-size: .8rem; line-height: 1.45; min-width: 170px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+}
+.tip b { font-family: var(--font-data); font-weight: 500; }
+
+/* Table */
+details summary { cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 1.1rem; }
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+th, td { padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
+th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+td { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+tr.future td { color: var(--future); }
+tr.current td { background: var(--accent-soft); }
+
+.note { font-size: .85rem; color: var(--muted); max-width: 70ch; }
+.note a { color: var(--accent); }
+.error { color: var(--warn); }
+@media (prefers-reduced-motion: no-preference) { .fade { animation: fade .4s ease both; } @keyframes fade { from { opacity: .4; } } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>M6 Swell Delay</h1>
+      <div class="sub">Marine Institute M6 buoy (53.07°N 15.88°W), shifted to arrival time at the shore</div>
+    </div>
+    <div class="controls">
+      <div class="lag" title="How many hours swell takes to travel from M6 to the shore">
+        <span class="label">Travel time</span>
+        <button id="lag-minus" type="button" aria-label="Decrease travel time by one hour">−</button>
+        <span class="val" id="lag-val">8h</span>
+        <button id="lag-plus" type="button" aria-label="Increase travel time by one hour">+</button>
+      </div>
+      <div class="lag">
+        <span class="label">Wind at</span>
+        <div class="seg" id="wind-loc" role="radiogroup" aria-label="Wind location"></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="status" id="status"><span class="pill"><span class="dot"></span>Loading M6 data…</span></div>
+
+  <section class="panel now fade" id="now-panel">
+    <div>
+      <div class="now-head">
+        <h2>At the shore now</h2>
+        <span class="muted" id="now-source">—</span>
+      </div>
+      <div class="readouts">
+        <div class="hero"><div class="label">Significant height</div><div class="big num" id="r-hs">–</div><div class="trend" id="t-hs"></div></div>
+        <div><div class="label">Max height</div><div class="big num" id="r-hmax">–</div><div class="trend" id="t-hmax"></div></div>
+        <div><div class="label">Peak period</div><div class="big num" id="r-tp">–</div><div class="trend" id="t-tp"></div></div>
+        <div><div class="label">Mean period</div><div class="big num" id="r-tz">–</div><div class="trend" id="t-tz"></div></div>
+      </div>
+    </div>
+    <div class="compass-box">
+      <div class="label">Mean wave direction</div>
+      <svg id="compass" viewBox="0 0 200 200" role="img" aria-label="Wave direction compass"></svg>
+      <div><span class="big num" id="r-dir" style="font-size:1.8rem">–</span></div>
+      <div class="trend">Arrow shows where the waves are heading</div>
+    </div>
+  </section>
+
+
+  <section class="panel fade">
+    <div class="section-head">
+      <h2>Coming in the next hours</h2>
+      <span class="muted" id="next-note">Read at M6 now, arriving later</span>
+    </div>
+    <div class="strip" id="strip"></div>
+  </section>
+
+  <section class="panel fade">
+    <div class="section-head">
+      <h2>Wave height at the shore</h2>
+      <span class="muted">Hours in Irish time</span>
+    </div>
+    <div class="chart" id="chart-h"></div>
+    <div class="legend">
+      <span><i></i>Significant height (Hs)</span>
+      <span><i class="dash"></i>Max height (Hmax)</span>
+      <span><i class="box"></i>Forecast: still travelling from M6</span>
+    </div>
+    <div class="chart" id="chart-d" style="margin-top:10px"></div>
+    <div class="chart" id="chart-wc"></div>
+    <div class="chart" id="chart-we"></div>
+    <div class="legend"><span>Arrows point the way the waves or wind are travelling. Wind rows are at real clock time, not delayed.</span></div>
+    <div class="section-head" style="margin-top:22px"><h2>Wave period at the shore</h2></div>
+    <div class="chart" id="chart-p"></div>
+    <div class="legend">
+      <span><i></i>Peak period (Tp)</span>
+      <span><i class="dash alt"></i>Mean period</span>
+    </div>
+  </section>
+
+  <section class="panel now fade" id="wind-panel">
+    <div>
+      <div class="now-head">
+        <h2 id="wind-title">Wind in Clew Bay</h2>
+      </div>
+      <div class="muted" id="wind-source" style="margin:-4px 0 14px">Loading…</div>
+      <div class="readouts">
+        <div class="hero"><div class="label">Wind speed</div><div class="big num" id="w-ws">–</div><div class="trend" id="w-ws-k"></div></div>
+        <div><div class="label">Gusts</div><div class="big num" id="w-wg">–</div><div class="trend" id="w-wg-k"></div></div>
+        <div><div class="label">Direction</div><div class="big num" id="w-dir" style="font-size:1.8rem">–</div><div class="trend" id="w-force"></div></div>
+      </div>
+      <div class="trend" id="wind-ref" style="margin-top:10px"></div>
+      <div class="chart" id="chart-w" style="margin-top:16px"></div>
+      <div class="legend">
+        <span><i></i>Wind speed</span>
+        <span><i class="dash"></i>Gusts</span>
+        <span><i class="box"></i>Model forecast</span>
+      </div>
+      <div class="chart" id="chart-wd" style="margin-top:6px"></div>
+    </div>
+    <div class="compass-box">
+      <div class="label">Wind blowing from</div>
+      <svg id="wind-compass" viewBox="0 0 200 200" role="img" aria-label="Wind direction compass"></svg>
+      <div class="trend">Arrow shows where the wind is blowing to</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <details id="tbl-details">
+      <summary>Hourly readings</summary>
+      <div class="table-wrap"><table id="tbl"></table></div>
+    </details>
+  </section>
+
+  <p class="note">
+    The app assumes every swell takes the same fixed time to reach the shore. Long-period swell actually travels faster than short-period wind sea
+    (in deep water a 15 s swell moves at about 23 km/h; a 9 s swell at about 14 km/h), so treat timing as approximate and adjust the travel time to match
+    what you see at your break. Heights are offshore values: they don't account for sheltering, shoaling or the bathymetry where you are.
+    Wind is local, so it isn't delayed. Clew Bay wind is measured at Met Éireann's Newport, Co. Mayo station on the north shore of the bay.
+    Carrowniskey and Enniscrone have no station nearby, so their current wind is the model value for this hour, with the nearest station shown for reference.
+    Forecast wind comes from the UK Met Office 2 km model, via <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.
+    Wave data: <a href="https://erddap.marine.ie/erddap/tabledap/IWBNetwork.html" target="_blank" rel="noopener">Marine Institute Irish Weather Buoy Network (ERDDAP)</a>.
+    Data refreshes every 10 minutes.
+  </p>
+</div>
+
+<script>
+(() => {
+  const ERDDAP = "https://erddap.marine.ie/erddap/tabledap/IWBNetwork.json";
+  const VARS = ["time", "WaveHeight", "Hmax", "Tp", "WavePeriod", "MeanWaveDirection", "QC_Flag"];
+  const HISTORY_HOURS = 72;     // fetched
+  const PAST_SHOWN = 36;        // hours of past shore conditions on the chart
+  const H = 3600e3;
+  const TZ = "Europe/Dublin";
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- travel-time setting: ?lag= in the URL, else remembered, else 8 ----------
+  let lag = 8;
+  try { const s = localStorage.getItem("m6-lag"); if (s) lag = +s; } catch (e) {}
+  const q = new URLSearchParams(location.search).get("lag");
+  if (q && !isNaN(+q)) lag = +q;
+  lag = Math.min(24, Math.max(1, Math.round(lag)));
+  function setLag(v) {
+    lag = Math.min(24, Math.max(1, v));
+    try { localStorage.setItem("m6-lag", String(lag)); } catch (e) {}
+    render();
+  }
+  $("lag-minus").onclick = () => setLag(lag - 1);
+  $("lag-plus").onclick = () => setLag(lag + 1);
+
+  // ---------- formatting ----------
+  const fTime = new Intl.DateTimeFormat("en-IE", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false });
+  const fDay = new Intl.DateTimeFormat("en-IE", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
+  const fHourOnly = new Intl.DateTimeFormat("en-IE", { timeZone: TZ, hour: "numeric", hour12: false });
+  const hm = (t) => fTime.format(t);
+  const POINTS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+  const compassPt = (d) => POINTS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
+  const ok = (v) => v != null && isFinite(v);
+  const fx = (v, d = 1) => ok(v) ? v.toFixed(d) : "–";
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // ---------- data ----------
+  let rows = [];          // {t (ms, M6 time), hs, hmax, tp, tz, dir}
+  let lastFetch = null, fetchError = null;
+
+  async function load() {
+    const since = new Date(Date.now() - HISTORY_HOURS * H).toISOString().slice(0, 19) + "Z";
+    const url = ERDDAP + "?" + VARS.map(encodeURIComponent).join("%2C")
+      + "&station_id=" + encodeURIComponent('"M6"')
+      + "&time" + encodeURIComponent(">=" + since)
+      + "&orderBy(%22time%22)";
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error("The buoy server answered " + res.status);
+      const j = await res.json();
+      const cols = j.table.columnNames;
+      const ix = (n) => cols.indexOf(n);
+      rows = j.table.rows.map((r) => ({
+        t: Date.parse(r[ix("time")]),
+        hs: r[ix("WaveHeight")], hmax: r[ix("Hmax")], tp: r[ix("Tp")],
+        tz: r[ix("WavePeriod")], dir: r[ix("MeanWaveDirection")],
+      })).filter((r) => ok(r.t) && (ok(r.hs) || ok(r.hmax)));
+      fetchError = null;
+      lastFetch = Date.now();
+    } catch (e) {
+      fetchError = e.message || "Couldn't reach the buoy server";
+    }
+    render();
+  }
+
+  // ---------- wind: Met Éireann Newport obs + Open-Meteo (UKMO 2km) forecast ----------
+  const KN = 1 / 1.852;                 // km/h -> knots
+  // primary "obs": the station is on site; "model": no station nearby, model for "now" + station for reference
+  const LOCS = {
+    "clew-bay":     { name: "Clew Bay", short: "Clew Bay", lat: 53.81, lon: -9.70, station: "newport-furnace", stationName: "Newport, Mayo", stationKm: 0, primary: "obs" },
+    "carrowniskey": { name: "Carrowniskey, Louisburgh", short: "Carrowniskey", lat: 53.735, lon: -9.90, station: "newport-furnace", stationName: "Newport, Mayo", stationKm: 30, primary: "model" },
+    "enniscrone":   { name: "Enniscrone", short: "Enniscrone", lat: 54.22, lon: -9.12, station: "belmullet", stationName: "Belmullet", stationKm: 60, primary: "model" },
+  };
+  let locKey = "clew-bay";
+  try { const s = localStorage.getItem("m6-wind"); if (LOCS[s]) locKey = s; } catch (e) {}
+  const qw = new URLSearchParams(location.search).get("wind");
+  if (LOCS[qw]) locKey = qw;
+  let windObs = [], windFc = [], windErr = null, windToken = 0;
+
+  function renderLocButtons() {
+    const el = $("wind-loc");
+    el.textContent = "";
+    Object.entries(LOCS).forEach(([k, l]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(k === locKey));
+      b.textContent = l.short;
+      b.onclick = () => {
+        if (k === locKey) return;
+        locKey = k;
+        try { localStorage.setItem("m6-wind", k); } catch (e) {}
+        windObs = []; windFc = []; windErr = null;
+        renderLocButtons(); render(); loadWind();
+      };
+      el.append(b);
+    });
+  }
+  renderLocButtons();
+
+  // "29-12-2026" + "16:00" in Irish local time -> epoch ms
+  function dublinToUtc(dmy, hhmm) {
+    const [d, m, y] = dmy.split("-").map(Number), [hh, mm] = hhmm.split(":").map(Number);
+    const guess = Date.UTC(y, m - 1, d, hh, mm);
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }).format(guess);
+    const off = ((+parts - hh) + 24) % 24;          // 0 in winter, 1 in summer
+    return guess - (off > 12 ? off - 24 : off) * H;
+  }
+
+  async function loadWind() {
+    const errs = [];
+    const loc = LOCS[locKey], token = ++windToken;
+    let obsOut = [], fcOut = [];
+    try {
+      const r = await fetch("https://prodapi.metweb.ie/observations/" + loc.station + "/today", { cache: "no-store" });
+      if (!r.ok) throw new Error();
+      const j = await r.json();
+      obsOut = j.map((o) => ({
+        s: dublinToUtc(o.date, o.reportTime),
+        ws: parseFloat(o.windSpeed) * KN, wg: parseFloat(o.windGust) * KN, dir: parseFloat(o.windDirection),
+      })).filter((o) => ok(o.s) && ok(o.ws)).sort((a, b) => a.s - b.s);
+      obsOut.forEach((o) => { if (!ok(o.wg)) o.wg = null; if (!ok(o.dir)) o.dir = null; });
+    } catch (e) { errs.push(loc.stationName + " observations unavailable"); }
+    const base = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon
+      + "&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=GMT&past_hours=24&forecast_hours=24";
+    for (const model of ["&models=ukmo_seamless", ""]) {
+      try {
+        const r = await fetch(base + model);
+        if (!r.ok) throw new Error();
+        const h = (await r.json()).hourly;
+        fcOut = h.time.map((t, i) => ({ s: Date.parse(t + ":00Z"), ws: h.wind_speed_10m[i], wg: h.wind_gusts_10m[i], dir: h.wind_direction_10m[i] }))
+          .filter((o) => ok(o.ws));
+        if (fcOut.length) break;
+      } catch (e) { /* try next model */ }
+    }
+    if (token !== windToken) return;        // location changed while loading
+    if (!fcOut.length) errs.push("wind forecast unavailable");
+    windObs = obsOut; windFc = fcOut;
+    windErr = errs.length ? errs.join(", ") : null;
+    render();
+  }
+
+  // nearest hour in a list to a time
+  const nearestAt = (list, t) => {
+    let best = null, bd = Infinity;
+    list.forEach((o) => { const d = Math.abs(o.s - t); if (d < bd) { bd = d; best = o; } });
+    return bd <= 1.5 * H ? best : null;
+  };
+  const fcAt = (t) => nearestAt(windFc, t);
+
+  // Model wind at both beaches for the wave chart rows (real clock time, covers the chart's 36h past + forecast)
+  const BEACHES = ["carrowniskey", "enniscrone"];
+  let beachWind = { carrowniskey: [], enniscrone: [] };
+  async function loadBeachWind() {
+    const lats = BEACHES.map((k) => LOCS[k].lat).join(","), lons = BEACHES.map((k) => LOCS[k].lon).join(",");
+    const base = "https://api.open-meteo.com/v1/forecast?latitude=" + lats + "&longitude=" + lons
+      + "&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=GMT&past_hours=48&forecast_hours=24";
+    for (const model of ["&models=ukmo_seamless", ""]) {
+      try {
+        const r = await fetch(base + model);
+        if (!r.ok) throw new Error();
+        let j = await r.json();
+        if (!Array.isArray(j)) j = [j];
+        const out = {};
+        BEACHES.forEach((k, i) => {
+          const h = j[i].hourly;
+          out[k] = h.time.map((t, n) => ({ s: Date.parse(t + ":00Z"), ws: h.wind_speed_10m[n], wg: h.wind_gusts_10m[n], dir: h.wind_direction_10m[n] }))
+            .filter((o) => ok(o.ws));
+        });
+        if (out.carrowniskey.length) { beachWind = out; render(); return; }
+      } catch (e) { /* try next model */ }
+    }
+  }
+  const windLine = (k, t) => {
+    const w = nearestAt(beachWind[k], t);
+    return `<div>Wind ${esc(LOCS[k].short)} <b>${w ? (ok(w.dir) ? esc(compassPt(w.dir)) + " " : "") + fx(w.ws, 0) + " kn" : "–"}</b></div>`;
+  };
+  const beaufort = (kn) => [1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64].findIndex((x) => kn < x) === -1 ? 12 : [1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64].findIndex((x) => kn < x);
+
+  function renderWind(now) {
+    const loc = LOCS[locKey];
+    $("wind-title").textContent = "Wind at " + loc.name;
+    const obs = windObs.filter((o) => o.s <= now);
+    const latestObs = obs[obs.length - 1];
+    const obsFresh = latestObs && now - latestObs.s < 3 * H;
+    const useObs = loc.primary === "obs" && obsFresh;
+    const cur = useObs ? latestObs : fcAt(now);
+    const ref = $("wind-ref");
+    ref.textContent = !useObs && obsFresh
+      ? "Nearest station for reference: " + loc.stationName + (loc.stationKm ? ", about " + loc.stationKm + " km away" : "") + ", measured "
+        + (ok(latestObs.dir) ? compassPt(latestObs.dir) + " " : "") + Math.round(latestObs.ws) + " kn"
+        + (ok(latestObs.wg) ? ", gusting " + Math.round(latestObs.wg) : "") + " at " + hm(latestObs.s)
+      : "";
+    if (!cur) {
+      $("wind-source").textContent = windErr ? "Wind data unavailable right now" : "Loading…";
+      ["w-ws", "w-wg", "w-dir", "w-ws-k", "w-wg-k", "w-force"].forEach((id) => { $(id).textContent = "–"; });
+      $("chart-w").innerHTML = ""; $("chart-wd").innerHTML = ""; drawCompass(null, $("wind-compass"));
+      return;
+    }
+    $("wind-source").textContent = useObs
+      ? "Measured at " + loc.stationName + " at " + hm(cur.s)
+      : loc.primary === "obs"
+        ? "Model estimate for " + hm(cur.s) + " (" + loc.stationName + " station not reporting)"
+        : "Model estimate for " + hm(cur.s) + ", just off the beach";
+    setBig("w-ws", cur.ws, "kn", 0); setBig("w-wg", cur.wg, "kn", 0);
+    $("w-ws-k").textContent = ok(cur.ws) ? Math.round(cur.ws / KN) + " km/h · Force " + beaufort(cur.ws) : "";
+    $("w-wg-k").textContent = ok(cur.wg) ? Math.round(cur.wg / KN) + " km/h" : "No gust reported this hour";
+    $("w-dir").textContent = ok(cur.dir) ? compassPt(cur.dir) + " " + Math.round(cur.dir) + "°" : "–";
+    const fc3 = fcAt(now + 3 * H);
+    $("w-force").textContent = fc3 && ok(fc3.dir) ? "In 3h: " + compassPt(fc3.dir) + " " + Math.round(fc3.ws) + " kn" : "";
+    drawCompass(cur.dir, $("wind-compass"));
+    // chart: observed hours (today), then forecast after the last observation
+    const lastObsT = useObs ? latestObs.s : -Infinity;
+    const past = useObs ? obs : windFc.filter((o) => o.s <= now);
+    const series = past.concat(windFc.filter((o) => o.s > Math.max(lastObsT, now)))
+      .filter((o) => o.s >= now - 18 * H && o.s <= now + 12 * H);
+    const wx0 = now - 18 * H, wx1 = now + 12 * H;
+    const windTip = (r) => `<div class="label" style="color:${r.s > now ? "var(--future)" : "var(--accent)"}">${r.s > now ? "Forecast" : useObs ? "Measured" : "Model"} ${esc(fDay.format(r.s))} ${esc(hm(r.s))}</div>
+      <div>Wind <b>${fx(r.ws, 0)} kn</b> · Gust <b>${fx(r.wg, 0)} kn</b></div>
+      <div>From <b>${ok(r.dir) ? esc(compassPt(r.dir)) + " " + Math.round(r.dir) + "°" : "–"}</b></div>`;
+    drawChart($("chart-w"), series, { x0: wx0, x1: wx1, now, height: 180, unit: "kn", tip: windTip,
+      series: [
+        { key: "wg", label: "Gusts", dash: true, color: "var(--accent)" },
+        { key: "ws", label: "Wind", fill: true, color: "var(--accent)" },
+      ] });
+    drawDirections($("chart-wd"), series, { x0: wx0, x1: wx1, now, label: "Wind direction", wind: true });
+  }
+
+  // ---------- render ----------
+  function render() {
+    renderWind(Date.now());
+    $("lag-val").textContent = lag + "h";
+    renderStatus();
+    if (!rows.length) return;
+    const now = Date.now();
+    const shifted = rows.map((r) => ({ ...r, s: r.t + lag * H }));   // s = arrival time at shore
+    const past = shifted.filter((r) => r.s <= now);
+    const future = shifted.filter((r) => r.s > now);
+    const cur = past[past.length - 1] || null;
+    const prev = past[past.length - 2] || null;
+    renderNow(cur, prev, now);
+    renderStrip(future, cur);
+    const view = shifted.filter((r) => r.s >= now - PAST_SHOWN * H);
+    const x0 = now - PAST_SHOWN * H;
+    const x1 = Math.max(now + 1 * H, (shifted[shifted.length - 1]?.s ?? now));
+    drawChart($("chart-h"), view, { x0, x1, now, height: 260, unit: "m",
+      extraTip: (r) => `<div style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px">${windLine("carrowniskey", r.s)}${windLine("enniscrone", r.s)}</div>`,
+      series: [
+        { key: "hmax", label: "Max height", dash: true, color: "var(--accent)" },
+        { key: "hs", label: "Significant height", fill: true, color: "var(--accent)" },
+      ] });
+    drawDirections($("chart-d"), view, { x0, x1, now, label: "Wave direction" });
+    const inView = (list) => list.filter((o) => o.s >= x0 && o.s <= x1);
+    drawDirections($("chart-wc"), inView(beachWind.carrowniskey), { x0, x1, now, label: "Wind direction · Carrowniskey", wind: true });
+    drawDirections($("chart-we"), inView(beachWind.enniscrone), { x0, x1, now, label: "Wind direction · Enniscrone", wind: true });
+    drawChart($("chart-p"), view, { x0, x1, now, height: 170, unit: "s", minY: 4,
+      series: [
+        { key: "tz", label: "Mean period", dash: true, color: "var(--future)" },
+        { key: "tp", label: "Peak period", color: "var(--accent)" },
+      ] });
+    renderTable(shifted, cur, now);
+  }
+
+  function renderStatus() {
+    const el = $("status");
+    el.textContent = "";
+    const pill = (text, warn) => {
+      const p = document.createElement("span");
+      p.className = "pill" + (warn ? " warn" : "");
+      const d = document.createElement("span"); d.className = "dot";
+      p.append(d, document.createTextNode(text));
+      el.append(p);
+    };
+    if (fetchError) pill(fetchError + (rows.length ? ". Showing the last data received." : ". Retrying in 10 minutes."), true);
+    if (rows.length) {
+      const latest = rows[rows.length - 1].t;
+      const ageH = (Date.now() - latest) / H;
+      pill("Latest M6 reading " + hm(latest) + (ageH >= 3 ? " (" + Math.floor(ageH) + "h old, the buoy may be offline)" : ""), ageH >= 3);
+      const s = document.createElement("span");
+      s.textContent = "Updated " + hm(lastFetch || Date.now());
+      el.append(s);
+    } else if (!fetchError) pill("Loading M6 data…");
+  }
+
+  function trend(el, cur, prev, unit, d = 1) {
+    if (!cur || !prev || !ok(cur) || !ok(prev)) { el.textContent = ""; return; }
+    const diff = cur - prev;
+    const arrow = Math.abs(diff) < 0.05 ? "→ steady" : diff > 0 ? "↑ " + diff.toFixed(d) + unit : "↓ " + Math.abs(diff).toFixed(d) + unit;
+    el.textContent = arrow + " vs hour before";
+  }
+
+  function setBig(id, v, unit, d = 1) {
+    const el = $(id);
+    el.textContent = fx(v, d);
+    if (ok(v)) { const s = document.createElement("small"); s.textContent = unit; el.append(s); }
+  }
+
+  function renderNow(cur, prev, now) {
+    if (!cur) { $("now-source").textContent = "Not enough history for this travel time"; return; }
+    $("now-source").textContent = "Read at M6 at " + hm(cur.t) + ", " + lag + "h ago";
+    setBig("r-hs", cur.hs, "m"); setBig("r-hmax", cur.hmax, "m");
+    setBig("r-tp", cur.tp, "s"); setBig("r-tz", cur.tz, "s");
+    trend($("t-hs"), cur.hs, prev?.hs, "m"); trend($("t-hmax"), cur.hmax, prev?.hmax, "m");
+    trend($("t-tp"), cur.tp, prev?.tp, "s"); trend($("t-tz"), cur.tz, prev?.tz, "s");
+    $("r-dir").textContent = ok(cur.dir) ? "from " + compassPt(cur.dir) + " " + Math.round(cur.dir) + "°" : "–";
+    drawCompass(cur.dir);
+  }
+
+  function drawCompass(dir, target = $("compass")) {
+    const c = 100, R = 84;
+    let s = `<circle cx="${c}" cy="${c}" r="${R}" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>`;
+    for (let a = 0; a < 360; a += 22.5) {
+      const major = a % 90 === 0;
+      const r1 = major ? R - 12 : R - 7, rad = (a - 90) * Math.PI / 180;
+      s += `<line x1="${c + Math.cos(rad) * r1}" y1="${c + Math.sin(rad) * r1}" x2="${c + Math.cos(rad) * R}" y2="${c + Math.sin(rad) * R}" stroke="var(--muted)" stroke-width="${major ? 2 : 1}"/>`;
+    }
+    [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(([l, a]) => {
+      const rad = (a - 90) * Math.PI / 180, r = R - 24;
+      s += `<text x="${c + Math.cos(rad) * r}" y="${c + Math.sin(rad) * r + 5}" text-anchor="middle" font-family="var(--font-display)" font-weight="600" font-size="15" fill="var(--muted)">${l}</text>`;
+    });
+    if (ok(dir)) {
+      // waves come FROM dir; arrow points the way they travel
+      s += `<g transform="rotate(${dir + 180} ${c} ${c})">
+        <line x1="${c}" y1="${c + 52}" x2="${c}" y2="${c - 40}" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"/>
+        <path d="M${c} ${c - 58} L${c - 13} ${c - 34} L${c + 13} ${c - 34} Z" fill="var(--accent)"/>
+        <circle cx="${c}" cy="${c + 56}" r="5" fill="var(--panel)" stroke="var(--accent)" stroke-width="2.5"/>
+      </g>`;
+    }
+    target.innerHTML = s;
+  }
+
+  const miniArrow = (dir, color) => ok(dir)
+    ? `<svg viewBox="-10 -10 20 20" aria-hidden="true"><g transform="rotate(${dir + 180})"><line x1="0" y1="7" x2="0" y2="-4" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/><path d="M0 -9 L-4.5 -2.5 L4.5 -2.5 Z" fill="${color}"/></g></svg>`
+    : "";
+
+  function renderStrip(future, cur) {
+    const el = $("strip");
+    if (!future.length) {
+      el.innerHTML = `<p class="muted">No forecast hours: the latest M6 reading has already reached the shore at this travel time.</p>`;
+      $("next-note").textContent = "";
+      return;
+    }
+    $("next-note").textContent = "Next " + future.length + "h, read at M6 between " + hm(future[0].t) + " and " + hm(future[future.length - 1].t);
+    el.innerHTML = future.map((r) => {
+      const d = cur && ok(cur.hs) && ok(r.hs) ? r.hs - cur.hs : null;
+      const ch = d == null ? "" : Math.abs(d) < 0.05 ? "steady" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1) + "m vs now";
+      return `<div class="hour">
+        <div class="t">${esc(hm(r.s))}</div>
+        <div class="hs">${fx(r.hs)}<small> m Hs</small></div>
+        <div class="row"><span>${esc(ch)}</span></div>
+        <div class="row"><span>Max</span><b>${fx(r.hmax)} m</b></div>
+        <div class="row"><span>Period</span><b>${fx(r.tp)} s</b></div>
+        <div class="row"><span>${miniArrow(r.dir, "var(--future)")} ${ok(r.dir) ? esc(compassPt(r.dir)) : ""}</span><b>${ok(r.dir) ? Math.round(r.dir) + "°" : "–"}</b></div>
+        ${(() => { const w = fcAt(r.s); return w ? `<div class="row" title="Forecast wind at ${esc(LOCS[locKey].name)}" style="border-top:1px solid var(--line);padding-top:4px;margin-top:2px"><span>Wind</span><b>${fx(w.ws, 0)} kn</b></div>
+          <div class="row"><span>${miniArrow(w.dir, "var(--muted)")} ${ok(w.dir) ? esc(compassPt(w.dir)) : ""}</span><b>g ${fx(w.wg, 0)}</b></div>` : ""; })()}
+      </div>`;
+    }).join("");
+  }
+
+  // ---------- charts ----------
+  const PAD = { l: 40, r: 14, t: 18, b: 26 };
+
+  function timeTicks(x0, x1, width) {
+    const span = (x1 - x0) / H;
+    const step = width < 520 ? (span > 30 ? 12 : 6) : (span > 30 ? 6 : 3);
+    const ticks = [];
+    // align to local hours divisible by step
+    let t = Math.ceil(x0 / H) * H;
+    for (; t <= x1; t += H) {
+      const h = +fHourOnly.format(t) % 24;
+      if (h % step === 0) ticks.push({ t, midnight: h === 0 });
+    }
+    return ticks;
+  }
+
+  const stepFor = (v) => v > 30 ? 10 : v > 12 ? 5 : v > 6 ? 2 : 1;
+  function niceMax(v) {
+    const step = stepFor(v);
+    return Math.max(step * 2, Math.ceil((v + 0.3) / step) * step);
+  }
+
+  function drawChart(host, data, o) {
+    const W = Math.max(300, host.clientWidth || 600), Hh = o.height;
+    const iw = W - PAD.l - PAD.r, ih = Hh - PAD.t - PAD.b;
+    const vals = data.flatMap((r) => o.series.map((s) => r[s.key])).filter(ok);
+    const yMin = o.minY && vals.length ? Math.max(0, Math.floor(Math.min(...vals) / 2) * 2 - 2) : 0;
+    const yMax = niceMax(vals.length ? Math.max(...vals) : 1);
+    const X = (t) => PAD.l + (t - o.x0) / (o.x1 - o.x0) * iw;
+    const Y = (v) => PAD.t + ih - (v - yMin) / (yMax - yMin) * ih;
+    let s = "";
+    // forecast band
+    const nx = X(o.now);
+    s += `<rect x="${nx}" y="${PAD.t}" width="${Math.max(0, PAD.l + iw - nx)}" height="${ih}" fill="var(--future-soft)"/>`;
+    // y grid
+    const yStep = o.unit === "s" ? (yMax - yMin > 12 ? 4 : 2) : stepFor(yMax - yMin);
+    for (let v = yMin; v <= yMax + 1e-9; v += yStep) {
+      s += `<line x1="${PAD.l}" x2="${PAD.l + iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/>`;
+      s += `<text x="${PAD.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}${v === yMax ? " " + o.unit : ""}</text>`;
+    }
+    // x ticks
+    timeTicks(o.x0, o.x1, W).forEach(({ t, midnight }) => {
+      const x = X(t);
+      if (x < PAD.l + 14 || x > PAD.l + iw - 14) return;
+      s += `<line x1="${x}" x2="${x}" y1="${PAD.t}" y2="${PAD.t + ih}" stroke="var(--line)" stroke-width="1" stroke-dasharray="${midnight ? "" : "2 3"}"/>`;
+      s += `<text x="${x}" y="${Hh - 8}" text-anchor="middle">${midnight ? esc(fDay.format(t)) : esc(hm(t))}</text>`;
+    });
+    // series
+    o.series.forEach((ser) => {
+      const pts = data.filter((r) => ok(r[ser.key]));
+      if (!pts.length) return;
+      const segs = [];
+      let cur = [];
+      pts.forEach((r, i) => {
+        if (i && r.s - pts[i - 1].s > 2.5 * H) { segs.push(cur); cur = []; }
+        cur.push(r);
+      });
+      segs.push(cur);
+      segs.forEach((seg) => {
+        const d = seg.map((r, i) => (i ? "L" : "M") + X(r.s).toFixed(1) + " " + Y(r[ser.key]).toFixed(1)).join("");
+        if (ser.fill && seg.length > 1) {
+          s += `<path d="${d}L${X(seg[seg.length - 1].s).toFixed(1)} ${Y(yMin)}L${X(seg[0].s).toFixed(1)} ${Y(yMin)}Z" fill="var(--accent-soft)"/>`;
+        }
+        s += `<path d="${d}" fill="none" stroke="${ser.color}" stroke-width="${ser.dash ? 1.6 : 2.4}" stroke-dasharray="${ser.dash ? "5 4" : ""}" stroke-linejoin="round"/>`;
+      });
+    });
+    // now line + current point
+    s += `<line x1="${nx}" x2="${nx}" y1="${PAD.t - 6}" y2="${PAD.t + ih}" stroke="var(--ink)" stroke-width="1.5"/>`;
+    s += `<text x="${nx + 5}" y="${PAD.t - 6}" fill="var(--ink)" style="fill:var(--ink)">Now</text>`;
+    if (nx < PAD.l + iw - 70) s += `<text x="${PAD.l + iw - 4}" y="${PAD.t + 13}" text-anchor="end" style="fill:var(--future)">Forecast</text>`;
+    const main = o.series[o.series.length - 1].key;
+    const past = data.filter((r) => r.s <= o.now && ok(r[main]));
+    const last = past[past.length - 1];
+    if (last) s += `<circle cx="${X(last.s)}" cy="${Y(last[main])}" r="4.5" fill="var(--panel)" stroke="var(--accent)" stroke-width="2.5"/>`;
+    // hover elements
+    s += `<line class="hl" x1="0" x2="0" y1="${PAD.t}" y2="${PAD.t + ih}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>`;
+    s += `<rect class="hit" x="${PAD.l}" y="${PAD.t}" width="${iw}" height="${ih}" fill="transparent"/>`;
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" aria-label="Chart">${s}</svg><div class="tip" hidden></div>`;
+    attachHover(host, data, X, o);
+  }
+
+  function attachHover(host, data, X, o) {
+    const svg = host.querySelector("svg"), tip = host.querySelector(".tip"), hl = svg.querySelector(".hl");
+    const move = (ev) => {
+      const box = svg.getBoundingClientRect();
+      const vb = svg.viewBox.baseVal;
+      const px = (ev.clientX - box.left) * vb.width / box.width;
+      let best = null, bd = Infinity;
+      data.forEach((r) => { const d = Math.abs(X(r.s) - px); if (d < bd) { bd = d; best = r; } });
+      if (!best) return;
+      const x = X(best.s);
+      hl.setAttribute("x1", x); hl.setAttribute("x2", x); hl.setAttribute("visibility", "visible");
+      const fut = best.s > o.now;
+      tip.innerHTML = o.tip ? o.tip(best) : `<div class="label" style="color:${fut ? "var(--future)" : "var(--accent)"}">${fut ? "Forecast" : "At shore"} ${esc(fDay.format(best.s))} ${esc(hm(best.s))}</div>
+        <div>Hs <b>${fx(best.hs)} m</b> · Max <b>${fx(best.hmax)} m</b></div>
+        <div>Tp <b>${fx(best.tp)} s</b> · Mean <b>${fx(best.tz)} s</b></div>
+        <div>Waves from <b>${ok(best.dir) ? esc(compassPt(best.dir)) + " " + Math.round(best.dir) + "°" : "–"}</b></div>
+        <div class="muted">M6 reading at ${esc(hm(best.t))}</div>
+        ${o.extraTip ? o.extraTip(best) : ""}`;
+      tip.hidden = false;
+      const left = x * box.width / vb.width;
+      const tw = tip.offsetWidth;
+      tip.style.left = Math.min(Math.max(0, left + 12 + tw > box.width ? left - tw - 12 : left + 12), Math.max(0, box.width - tw)) + "px";
+      tip.style.top = "8px";
+    };
+    const leave = () => { tip.hidden = true; hl.setAttribute("visibility", "hidden"); };
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("pointerdown", move);
+    svg.addEventListener("pointerleave", leave);
+  }
+
+  function drawDirections(host, data, o) {
+    // o.label: caption above the row; o.wind: style arrows as wind (ink) instead of waves (accent/future)
+    const W = Math.max(300, host.clientWidth || 600), top = 18, Hh = top + 40;
+    const iw = W - PAD.l - PAD.r;
+    const X = (t) => PAD.l + (t - o.x0) / (o.x1 - o.x0) * iw;
+    const every = W < 520 ? 4 : 2;
+    const cy = top + 20;
+    let s = `<text x="${PAD.l}" y="12" style="fill:var(--ink)" font-weight="500">${esc(o.label || "Direction")}</text>`;
+    if (!data.some((r) => ok(r.dir))) s += `<text x="${PAD.l}" y="${cy + 4}">No data yet</text>`;
+    const nx = X(o.now);
+    s += `<line x1="${PAD.l}" x2="${PAD.l + iw}" y1="${top}" y2="${top}" stroke="var(--line)" stroke-width="1"/>`;
+    s += `<rect x="${nx}" y="${top}" width="${Math.max(0, PAD.l + iw - nx)}" height="40" fill="var(--future-soft)"/>`;
+    s += `<line x1="${nx}" x2="${nx}" y1="${top}" y2="${top + 40}" stroke="var(--ink)" stroke-width="1.5"/>`;
+    data.forEach((r) => {
+      if (!ok(r.dir)) return;
+      const h = Math.round(r.s / H);
+      if (h % every) return;
+      const x = X(r.s);
+      if (x < PAD.l + 6 || x > PAD.l + iw - 6) return;
+      const col = o.wind ? "var(--ink)" : r.s > o.now ? "var(--future)" : "var(--accent)";
+      s += `<g transform="translate(${x.toFixed(1)} ${cy}) rotate(${r.dir + 180})" opacity="${o.wind ? .7 : 1}"><line x1="0" y1="9" x2="0" y2="-5" stroke="${col}" stroke-width="2" stroke-linecap="round"/><path d="M0 -11 L-5 -3 L5 -3 Z" fill="${col}"/></g>`;
+    });
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" aria-label="${esc(o.label || "Direction")} over time">${s}</svg>`;
+  }
+
+  function renderTable(shifted, cur, now) {
+    const list = shifted.filter((r) => r.s >= now - PAST_SHOWN * H).slice().reverse();
+    let h = `<thead><tr><th>At shore</th><th>Status</th><th>Hs (m)</th><th>Hmax (m)</th><th>Tp (s)</th><th>Mean T (s)</th><th>Direction</th><th>M6 time</th></tr></thead><tbody>`;
+    list.forEach((r) => {
+      const fut = r.s > now, isCur = cur && r.t === cur.t;
+      h += `<tr class="${fut ? "future" : ""}${isCur ? " current" : ""}">
+        <td>${esc(fDay.format(r.s))} ${esc(hm(r.s))}</td>
+        <td>${fut ? "Forecast" : isCur ? "Now" : "Past"}</td>
+        <td>${fx(r.hs)}</td><td>${fx(r.hmax)}</td><td>${fx(r.tp)}</td><td>${fx(r.tz)}</td>
+        <td>${ok(r.dir) ? esc(compassPt(r.dir)) + " " + Math.round(r.dir) + "°" : "–"}</td>
+        <td>${esc(hm(r.t))}</td></tr>`;
+    });
+    $("tbl").innerHTML = h + "</tbody>";
+  }
+
+  let rt;
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+  load();
+  loadWind();
+  loadBeachWind();
+  setInterval(load, 10 * 60e3);     // fresh buoy data
+  setInterval(() => { loadWind(); loadBeachWind(); }, 15 * 60e3); // fresh wind
+  setInterval(render, 60e3);        // move "now" forward between fetches
+})();
+</script>
+</body>
+</html>
